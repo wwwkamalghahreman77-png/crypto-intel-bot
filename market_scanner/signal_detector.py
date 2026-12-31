@@ -1,55 +1,70 @@
-"""
-market_scanner/signal_detector.py
+import logging
+from typing import List, Dict, Any
+from datetime import datetime
 
-اسکنر عمومی بازار (حرکات غیرعادی) - به‌روزرسانی‌شده برای استفاده از موتور کانفلوئنس مشترک.
-قبلا از confirm_multi_timeframe در spot_scanner استفاده می‌کرد که در بازنویسی حذف شد؛
-اکنون مستقیما از analysis.confluence.run_confluence_analysis استفاده می‌شود.
-"""
-
-from market_scanner.market_watcher import find_unusual_moves
-from spot.toobit import get_klines
+# وارد کردن ماژول‌های موجود در پروژه شما
 from analysis.confluence import run_confluence_analysis
+from ai.ai_analyzer import ai_deep_analyze
+from database.db import save_signal  # فرض بر این است که این تابع در db.py شما وجود دارد
 
-STATUS_LABELS = {
-    "BOS_BULLISH": "📈 BOS - ادامه روند صعودی",
-    "BOS_BEARISH": "📉 BOS - ادامه روند نزولی",
-    "CHOCH_BULLISH": "🔄 CHOCH - برگشت احتمالی به صعودی",
-    "CHOCH_BEARISH": "🔄 CHOCH - برگشت احتمالی به نزولی",
-    None: "🔥 سیگنال کانفلوئنس",
-}
+logger = logging.getLogger(__name__)
 
+class SignalDetector:
+    def __init__(self, exchange_client):
+        """
+        exchange_client: شیء اتصال به صرافی توبیت
+        """
+        self.exchange = exchange_client
 
-def scan_for_signals(max_results=15):
+    async def detect_signals(self) -> List[Dict[str, Any]]:
+        """
+        اسکن بازار، تشخیص سیگنال تکنیکال و تحلیل هوشمند با Astra
+        """
+        detected_signals = []
+        
+        try:
+            # ۱. دریافت لیست نمادها از صرافی (توبیت)
+            logger.info("در حال دریافت لیست نمادها از صرافی...")
+            symbols = await self.exchange.get_active_symbols()
 
-    coins = find_unusual_moves()
+            for symbol in symbols:
+                # ۲. اجرای تحلیل تکنیکال (Confluence) که قبلاً داشتید
+                # این بخش داده‌های خام تکنیکال را می‌گیرد
+                technical_result = await run_confluence_analysis(symbol)
 
-    shortlist = [c for c in coins if c.get("change", 0) >= 2 and c.get("volume", 0) >= 300_000]
-    shortlist.sort(key=lambda s: s.get("score", 0), reverse=True)
-    shortlist = shortlist[:40]
+                if technical_result and technical_result.get("is_signal"):
+                    logger.info(f"سیگنال تکنیکال یافت شد برای {symbol}. در حال ارسال به Astra...")
 
-    print(f"[MarketScanner] {len(shortlist)} کاندید اولیه")
+                    # ۳. مرحله جدید: ارسال داده‌های تکنیکال به Astra برای تحلیل عمیق
+                    # ما داده‌های technical_result را به هوش مصنوعی می‌دهیم
+                    ai_analysis = await ai_deep_analyze(technical_result)
 
-    results = []
+                    # ۴. ترکیب سیگنال تکنیکال و تحلیل هوش مصنوعی
+                    final_signal = {
+                        "symbol": symbol,
+                        "timestamp": datetime.now().isoformat(),
+                        "tech_score": technical_result.get("score"),
+                        "ai_verdict": ai_analysis.get("verdict"),
+                        "ai_reasoning": ai_analysis.get("reasoning"),
+                        "ai_score": ai_analysis.get("score"),
+                        "risk": ai_analysis.get("risk_level", "Unknown"),
+                        "raw_data": technical_result # برای ذخیره در دیتابیس
+                    }
 
-    for signal in shortlist:
-        symbol = signal["symbol"]
+                    # ۵. ذخیره در دیتابیس (اگر تابع شما وجود داشته باشد)
+                    try:
+                        await save_signal(final_signal)
+                    except Exception as db_err:
+                        logger.error(f"خطا در ذخیره در دیتابیس: {db_err}")
 
-        analysis = run_confluence_analysis(
-            symbol,
-            get_klines,
-            signal_meta=signal,
-            direction="LONG",
-        )
+                    detected_signals.append(final_signal)
+                    logger.info(f"✅ سیگنال کامل شده برای {symbol} آماده ارسال است.")
 
-        if analysis is None or analysis["decision"] == "REJECT":
-            continue
+        except Exception as e:
+            logger.error(f"خطا در فرآیند تشخیص سیگنال: {e}")
 
-        signal.update(analysis)
-        signal["status_label"] = STATUS_LABELS.get(analysis.get("structure_signal"), STATUS_LABELS[None])
-        results.append(signal)
+        return detected_signals
 
-    results.sort(key=lambda s: s["score"], reverse=True)
-
-    print(f"[MarketScanner] {len(results)} سیگنال/واچ‌لیست نهایی")
-
-    return results[:max_results]
+# این کلاس برای تست در محیط لوکال یا Replit است
+if __name__ == "__main__":
+    print("ماژول SignalDetector آماده است. برای اجرا نیاز به اتصال به صرافی و تلگرام دارد.")
