@@ -5,8 +5,8 @@ from datetime import datetime
 # وارد کردن ماژول‌های موجود در پروژه شما
 from analysis.confluence import run_confluence_analysis
 from ai.ai_analyzer import ai_deep_analyze
-# نام درست تابع را اینجا اصلاح کردم:
-from database.db import add_signal_to_db 
+# نام صحیح تابع بر اساس فایل db.py شما:
+from database.db import save_signal_to_db 
 
 logger = logging.getLogger(__name__)
 
@@ -27,10 +27,8 @@ class SignalDetector:
                 if technical_result and technical_result.get("is_signal"):
                     logger.info(f"سیگنال تکنیکال یافت شد برای {symbol}. در حال تحلیل با Astra...")
 
-                    # تحلیل هوشمند
                     ai_analysis = await ai_deep_analyze(technical_result)
 
-                    # ترکیب داده‌ها
                     final_signal = {
                         "symbol": symbol,
                         "timestamp": datetime.now().isoformat(),
@@ -42,9 +40,9 @@ class SignalDetector:
                         "raw_data": technical_result 
                     }
 
-                    # ذخیره در دیتابیس با استفاده از نام صحیح تابع
+                    # استفاده از نام دقیق تابع: save_signal_to_db
                     try:
-                        await add_signal_to_db(final_signal)
+                        await save_signal_to_db(final_signal)
                     except Exception as db_err:
                         logger.error(f"خطا در ذخیره در دیتابیس: {db_err}")
 
